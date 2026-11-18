@@ -29,7 +29,7 @@
   <span>Recorde <b id="recorde">0</b></span>
 </div>
 
-<canvas id="tela" width="400" height="400"></canvas>
+<canvas id="tela" width="800" height="800"></canvas>
 
 <div class="ajuda">Setas ou WASD para mover. Espaço pausa. Enter reinicia. No celular, deslize.</div>
 
@@ -41,12 +41,13 @@ const GRADE       = 20;    // o tabuleiro é GRADE x GRADE casas
 const VEL_INICIAL = 130;   // milissegundos por passo (menor = mais rápido)
 const VEL_MINIMA  = 60;    // a cobra nunca passa dessa velocidade
 const ACELERACAO  = 3;     // quanto ganha de velocidade a cada maçã
+const PULSO       = 0.04;  // o quanto a maçã "pulsa" (0 desliga)
 const CORES = {
   fundo:   '#0d1424',
   linhas:  '#141d33',
   cobra:   '#5eead4',
   cabeca:  '#c6fff4',
-  comida:  '#ffd23f',
+  maca:    '#e63946',   // cor principal da maçã
   texto:   '#e6ebf5',
 };
 // ============================================================
@@ -134,29 +135,79 @@ function passo() {
 function fimDeJogo() { estado = 'fim'; }
 
 // ---------------- desenho ----------------
+
+// Desenha uma maçã centrada em (cx, cy). "tam" é o tamanho da casa.
+// Dentro da função, 1 unidade = 1 casa e (0,0) é o centro dela.
+function desenharMaca(cx, cy, tam) {
+  const pulso = 1 + PULSO * Math.sin(performance.now() / 300);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(tam * pulso, tam * pulso);
+
+  // O corpo é a união de três círculos: dois em cima (criam o "vão" do topo) e um embaixo.
+  const circulos = [[-0.15, 0.08, 0.27], [0.15, 0.08, 0.27], [0, 0.15, 0.28]];
+
+  // 1) contorno escuro: os mesmos círculos, um pouco maiores
+  ctx.fillStyle = '#7a1010';
+  circulos.forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r + 0.035, 0, Math.PI * 2); ctx.fill(); });
+
+  // 2) corpo com degradê (claro em cima à esquerda, escuro na borda)
+  const deg = ctx.createRadialGradient(-0.12, -0.02, 0.02, 0, 0.12, 0.5);
+  deg.addColorStop(0, '#ff7b7b');
+  deg.addColorStop(0.45, CORES.maca);
+  deg.addColorStop(1, '#a4161a');
+  ctx.fillStyle = deg;
+  circulos.forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); });
+
+  // 3) brilho
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.beginPath();
+  ctx.ellipse(-0.22, 0.0, 0.05, 0.09, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4) cabinho
+  ctx.strokeStyle = '#6b3e1f';
+  ctx.lineWidth = 0.06;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, -0.12);
+  ctx.quadraticCurveTo(0, -0.28, 0.04, -0.3);
+  ctx.stroke();
+
+  // 5) folha
+  ctx.fillStyle = '#52b788';
+  ctx.strokeStyle = '#2d6a4f';
+  ctx.lineWidth = 0.025;
+  ctx.beginPath();
+  ctx.moveTo(0.04, -0.28);
+  ctx.quadraticCurveTo(0.12, -0.48, 0.34, -0.4);
+  ctx.quadraticCurveTo(0.26, -0.2, 0.04, -0.28);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function desenhar() {
   ctx.fillStyle = CORES.fundo;
   ctx.fillRect(0, 0, tela.width, tela.height);
 
   ctx.strokeStyle = CORES.linhas;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 2;
   for (let i = 1; i < GRADE; i++) {
     ctx.beginPath(); ctx.moveTo(i * CASA, 0); ctx.lineTo(i * CASA, tela.height); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i * CASA); ctx.lineTo(tela.width, i * CASA); ctx.stroke();
   }
 
   // comida
-  ctx.fillStyle = CORES.comida;
-  ctx.beginPath();
-  ctx.arc(comida.x * CASA + CASA / 2, comida.y * CASA + CASA / 2, CASA * 0.35, 0, Math.PI * 2);
-  ctx.fill();
+  desenharMaca(comida.x * CASA + CASA / 2, comida.y * CASA + CASA / 2, CASA);
 
   // cobra: o corpo vai ficando mais transparente em direção ao rabo
   cobra.forEach((p, i) => {
     ctx.globalAlpha = 1 - (i / cobra.length) * 0.55;
     ctx.fillStyle = i === 0 ? CORES.cabeca : CORES.cobra;
     ctx.beginPath();
-    ctx.roundRect(p.x * CASA + 1.5, p.y * CASA + 1.5, CASA - 3, CASA - 3, 5);
+    ctx.roundRect(p.x * CASA + 3, p.y * CASA + 3, CASA - 6, CASA - 6, 10);
     ctx.fill();
   });
   ctx.globalAlpha = 1;
@@ -176,10 +227,10 @@ function mensagem() {
   if (estado === 'fim')     { titulo = 'Fim de jogo';  sub = 'Enter ou toque para jogar de novo'; }
   if (estado === 'venceu')  { titulo = 'Você venceu!'; sub = 'Enter ou toque para jogar de novo'; }
 
-  ctx.font = '700 34px system-ui, sans-serif';
-  ctx.fillText(titulo, tela.width / 2, tela.height / 2 - 6);
-  ctx.font = '400 16px system-ui, sans-serif';
-  ctx.fillText(sub, tela.width / 2, tela.height / 2 + 24);
+  ctx.font = '700 68px system-ui, sans-serif';
+  ctx.fillText(titulo, tela.width / 2, tela.height / 2 - 12);
+  ctx.font = '400 32px system-ui, sans-serif';
+  ctx.fillText(sub, tela.width / 2, tela.height / 2 + 48);
 }
 
 // ---------------- laço principal ----------------
