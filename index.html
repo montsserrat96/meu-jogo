@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Snake</title>
+<style>
+  html,body{height:100%;margin:0}
+  body{
+    background:#0a0f1c; color:#e6ebf5;
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    -webkit-user-select:none; user-select:none;
+  }
+  .placar{display:flex; gap:28px; font-size:1.05rem}
+  .placar b{font-size:1.4rem; font-variant-numeric:tabular-nums}
+  canvas{
+    width:min(92vw,70vh,480px); height:auto; aspect-ratio:1;
+    border-radius:6px; border:2px solid #26324d; background:#0d1424;
+    touch-action:none;
+  }
+  .ajuda{font-size:.85rem; color:#8ea0c4; text-align:center; max-width:90vw}
+</style>
+</head>
+<body>
+
+<div class="placar">
+  <span>Pontos <b id="pontos">0</b></span>
+  <span>Recorde <b id="recorde">0</b></span>
+</div>
+
+<canvas id="tela" width="400" height="400"></canvas>
+
+<div class="ajuda">Setas ou WASD para mover. Espaço pausa. Enter reinicia. No celular, deslize.</div>
+
+<script>
+// ============================================================
+//  AJUSTES: mexa nestes números para mudar o jogo
+// ============================================================
+const GRADE       = 20;    // o tabuleiro é GRADE x GRADE casas
+const VEL_INICIAL = 130;   // milissegundos por passo (menor = mais rápido)
+const VEL_MINIMA  = 60;    // a cobra nunca passa dessa velocidade
+const ACELERACAO  = 3;     // quanto ganha de velocidade a cada maçã
+const CORES = {
+  fundo:   '#0d1424',
+  linhas:  '#141d33',
+  cobra:   '#5eead4',
+  cabeca:  '#c6fff4',
+  comida:  '#ffd23f',
+  texto:   '#e6ebf5',
+};
+// ============================================================
+
+const tela = document.getElementById('tela');
+const ctx = tela.getContext('2d');
+const CASA = tela.width / GRADE;
+const elPontos = document.getElementById('pontos');
+const elRecorde = document.getElementById('recorde');
+
+let cobra, direcao, filaDeViradas, comida, pontos, recorde, estado, passoMs, acumulado, ultimoTempo;
+// estado pode ser: 'pronto', 'jogando', 'pausado', 'fim', 'venceu'
+
+try { recorde = Number(localStorage.getItem('snake-recorde')) || 0; } catch (e) { recorde = 0; }
+
+function reiniciar() {
+  const meio = Math.floor(GRADE / 2);
+  cobra = [{x: meio, y: meio}, {x: meio - 1, y: meio}, {x: meio - 2, y: meio}];
+  direcao = {x: 1, y: 0};
+  filaDeViradas = [];
+  pontos = 0;
+  passoMs = VEL_INICIAL;
+  acumulado = 0;
+  estado = 'pronto';
+  colocarComida();
+  atualizarPlacar();
+}
+
+function colocarComida() {
+  if (cobra.length >= GRADE * GRADE) { estado = 'venceu'; return; }
+  do {
+    comida = {x: Math.floor(Math.random() * GRADE), y: Math.floor(Math.random() * GRADE)};
+  } while (cobra.some(p => p.x === comida.x && p.y === comida.y));
+}
+
+function atualizarPlacar() {
+  elPontos.textContent = pontos;
+  elRecorde.textContent = recorde;
+}
+
+// Guarda as viradas numa fila pequena, assim dois toques rápidos
+// não fazem a cobra virar sobre si mesma.
+function virar(dx, dy) {
+  const ref = filaDeViradas.length ? filaDeViradas[filaDeViradas.length - 1] : direcao;
+  if (dx === -ref.x && dy === -ref.y) return;   // não pode inverter
+  if (dx === ref.x && dy === ref.y) return;     // já está indo para lá
+  if (filaDeViradas.length < 3) filaDeViradas.push({x: dx, y: dy});
+  if (estado === 'pronto') comecar();
+}
+
+function comecar() { estado = 'jogando'; ultimoTempo = performance.now(); }
+
+function alternarPausa() {
+  if (estado === 'jogando') estado = 'pausado';
+  else if (estado === 'pausado') comecar();
+}
+
+function passo() {
+  if (filaDeViradas.length) direcao = filaDeViradas.shift();
+  const cabeca = {x: cobra[0].x + direcao.x, y: cobra[0].y + direcao.y};
+
+  // bateu na parede?
+  if (cabeca.x < 0 || cabeca.y < 0 || cabeca.x >= GRADE || cabeca.y >= GRADE) return fimDeJogo();
+
+  const come = cabeca.x === comida.x && cabeca.y === comida.y;
+  // se não comeu, a ponta do rabo sai do lugar, então ela não conta como obstáculo
+  const corpo = come ? cobra : cobra.slice(0, -1);
+  if (corpo.some(p => p.x === cabeca.x && p.y === cabeca.y)) return fimDeJogo();
+
+  cobra.unshift(cabeca);
+  if (come) {
+    pontos++;
+    passoMs = Math.max(VEL_MINIMA, passoMs - ACELERACAO);
+    colocarComida();
+    if (pontos > recorde) {
+      recorde = pontos;
+      try { localStorage.setItem('snake-recorde', recorde); } catch (e) {}
+    }
+    atualizarPlacar();
+  } else {
+    cobra.pop();
+  }
+}
+
+function fimDeJogo() { estado = 'fim'; }
+
+// ---------------- desenho ----------------
+function desenhar() {
+  ctx.fillStyle = CORES.fundo;
+  ctx.fillRect(0, 0, tela.width, tela.height);
+
+  ctx.strokeStyle = CORES.linhas;
+  ctx.lineWidth = 1;
+  for (let i = 1; i < GRADE; i++) {
+    ctx.beginPath(); ctx.moveTo(i * CASA, 0); ctx.lineTo(i * CASA, tela.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * CASA); ctx.lineTo(tela.width, i * CASA); ctx.stroke();
+  }
+
+  // comida
+  ctx.fillStyle = CORES.comida;
+  ctx.beginPath();
+  ctx.arc(comida.x * CASA + CASA / 2, comida.y * CASA + CASA / 2, CASA * 0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  // cobra: o corpo vai ficando mais transparente em direção ao rabo
+  cobra.forEach((p, i) => {
+    ctx.globalAlpha = 1 - (i / cobra.length) * 0.55;
+    ctx.fillStyle = i === 0 ? CORES.cabeca : CORES.cobra;
+    ctx.beginPath();
+    ctx.roundRect(p.x * CASA + 1.5, p.y * CASA + 1.5, CASA - 3, CASA - 3, 5);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  if (estado !== 'jogando') mensagem();
+}
+
+function mensagem() {
+  ctx.fillStyle = 'rgba(10,15,28,.72)';
+  ctx.fillRect(0, 0, tela.width, tela.height);
+  ctx.fillStyle = CORES.texto;
+  ctx.textAlign = 'center';
+
+  let titulo = '', sub = '';
+  if (estado === 'pronto')  { titulo = 'Snake';        sub = 'Use as setas ou deslize para começar'; }
+  if (estado === 'pausado') { titulo = 'Pausado';      sub = 'Espaço ou toque para continuar'; }
+  if (estado === 'fim')     { titulo = 'Fim de jogo';  sub = 'Enter ou toque para jogar de novo'; }
+  if (estado === 'venceu')  { titulo = 'Você venceu!'; sub = 'Enter ou toque para jogar de novo'; }
+
+  ctx.font = '700 34px system-ui, sans-serif';
+  ctx.fillText(titulo, tela.width / 2, tela.height / 2 - 6);
+  ctx.font = '400 16px system-ui, sans-serif';
+  ctx.fillText(sub, tela.width / 2, tela.height / 2 + 24);
+}
+
+// ---------------- laço principal ----------------
+function laco(agora) {
+  if (estado === 'jogando') {
+    acumulado += agora - ultimoTempo;
+    ultimoTempo = agora;
+    while (acumulado >= passoMs && estado === 'jogando') {
+      acumulado -= passoMs;
+      passo();
+    }
+  }
+  desenhar();
+  requestAnimationFrame(laco);
+}
+
+// ---------------- teclado ----------------
+const TECLAS = {
+  ArrowUp: [0, -1], w: [0, -1], W: [0, -1],
+  ArrowDown: [0, 1], s: [0, 1], S: [0, 1],
+  ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0],
+  ArrowRight: [1, 0], d: [1, 0], D: [1, 0],
+};
+
+document.addEventListener('keydown', e => {
+  if (TECLAS[e.key]) { e.preventDefault(); virar(...TECLAS[e.key]); }
+  else if (e.key === ' ') { e.preventDefault(); alternarPausa(); }
+  else if (e.key === 'Enter' && (estado === 'fim' || estado === 'venceu')) reiniciar();
+});
+
+// pausa sozinho se você trocar de aba
+document.addEventListener('visibilitychange', () => { if (document.hidden && estado === 'jogando') estado = 'pausado'; });
+
+// ---------------- toque (celular) ----------------
+let toqueIni = null;
+tela.addEventListener('touchstart', e => {
+  const t = e.changedTouches[0];
+  toqueIni = {x: t.clientX, y: t.clientY};
+  e.preventDefault();
+}, {passive: false});
+
+tela.addEventListener('touchend', e => {
+  if (!toqueIni) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - toqueIni.x, dy = t.clientY - toqueIni.y;
+  toqueIni = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) {          // foi só um toque
+    if (estado === 'fim' || estado === 'venceu') reiniciar();
+    else if (estado === 'pausado') alternarPausa();
+    return;
+  }
+  if (Math.abs(dx) > Math.abs(dy)) virar(dx > 0 ? 1 : -1, 0);
+  else virar(0, dy > 0 ? 1 : -1);
+  e.preventDefault();
+}, {passive: false});
+
+reiniciar();
+requestAnimationFrame(laco);
+</script>
+</body>
+</html>
