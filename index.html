@@ -240,7 +240,11 @@ function desenhar() {
   if (estado !== 'jogando') desenharTela();
 }
 
-const FORMATO_DATA = new Intl.DateTimeFormat('pt-BR', {day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit'});
+// Formata um instante como dd/mm/aa hh:mm (sem segundos)
+function dataHora(t) {
+  const d = new Date(t), dois = n => String(n).padStart(2, '0');
+  return dois(d.getDate()) + '/' + dois(d.getMonth() + 1) + '/' + String(d.getFullYear()).slice(2) + ' ' + dois(d.getHours()) + ':' + dois(d.getMinutes());
+}
 
 function desenharTela() {
   const t = TELAS[estado];
@@ -298,15 +302,15 @@ function desenharLista() {
   const melhores = partidas.slice().sort((a, b) => b.p - a.p || b.t - a.t).slice(0, LINHAS_RECORDES);
   ctx.fillStyle = CORES.suave;
   ctx.font = '600 24px system-ui, sans-serif';
-  ctx.textAlign = 'left';  ctx.fillText('#', 110, 170);
-  ctx.textAlign = 'right'; ctx.fillText('Pontos', 330, 170); ctx.fillText('Data', 690, 170);
+  ctx.textAlign = 'left';  ctx.fillText('#', 110, 170); ctx.fillText('Data e hora', 200, 170);
+  ctx.textAlign = 'right'; ctx.fillText('Pontos', 690, 170);
 
   melhores.forEach((r, i) => {
     const y = 215 + i * 42;
     ctx.fillStyle = r.t === ultimaT ? CORES.destaque : CORES.texto;   // a partida mais recente fica amarela
     ctx.font = '400 30px system-ui, sans-serif';
-    ctx.textAlign = 'left';  ctx.fillText((i + 1) + 'º', 110, y);
-    ctx.textAlign = 'right'; ctx.fillText(String(r.p), 330, y); ctx.fillText(FORMATO_DATA.format(r.t), 690, y);
+    ctx.textAlign = 'left';  ctx.fillText((i + 1) + 'º', 110, y); ctx.fillText(dataHora(r.t), 200, y);
+    ctx.textAlign = 'right'; ctx.fillText(String(r.p), 690, y);
   });
 
   ctx.textAlign = 'center';
