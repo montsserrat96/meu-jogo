@@ -31,7 +31,7 @@
 
 <canvas id="tela" width="800" height="800"></canvas>
 
-<div class="ajuda">Setas ou WASD para mover. Espaço pausa. Enter reinicia. No celular, deslize.</div>
+<div class="ajuda">Setas ou WASD para mover. Espaço ou Esc pausa. Nos menus: setas e Enter, ou clique/toque. No celular, deslize para mover.</div>
 
 <script>
 // ============================================================
@@ -49,7 +49,11 @@ const CORES = {
   cabeca:  '#c6fff4',
   maca:    '#e63946',   // cor principal da maçã
   texto:   '#e6ebf5',
+  suave:   '#8ea0c4',   // textos secundários
+  destaque:'#ffd23f',   // opção selecionada no menu
 };
+const MAX_PARTIDAS    = 100;  // quantas partidas ficam guardadas no histórico
+const LINHAS_RECORDES = 10;   // quantas aparecem na tela de Recordes
 // ============================================================
 
 const tela = document.getElementById('tela');
@@ -59,7 +63,11 @@ const elPontos = document.getElementById('pontos');
 const elRecorde = document.getElementById('recorde');
 
 let cobra, direcao, filaDeViradas, comida, pontos, recorde, estado, passoMs, acumulado, ultimoTempo;
-// estado pode ser: 'pronto', 'jogando', 'pausado', 'fim', 'venceu'
+let selecionado = 0, botoes = [], partidas = [], ultimaT = 0;
+// estado pode ser: 'menu', 'recordes', 'jogando', 'pausado', 'fim', 'venceu'
+
+try { partidas = JSON.parse(localStorage.getItem('snake-partidas')) || []; } catch (e) { partidas = []; }
+if (!Array.isArray(partidas)) partidas = [];
 
 try { recorde = Number(localStorage.getItem('snake-recorde')) || 0; } catch (e) { recorde = 0; }
 
@@ -71,13 +79,12 @@ function reiniciar() {
   pontos = 0;
   passoMs = VEL_INICIAL;
   acumulado = 0;
-  estado = 'pronto';
   colocarComida();
   atualizarPlacar();
 }
 
 function colocarComida() {
-  if (cobra.length >= GRADE * GRADE) { estado = 'venceu'; return; }
+  if (cobra.length >= GRADE * GRADE) { registrarPartida(); mudarEstado('venceu'); return; }
   do {
     comida = {x: Math.floor(Math.random() * GRADE), y: Math.floor(Math.random() * GRADE)};
   } while (cobra.some(p => p.x === comida.x && p.y === comida.y));
@@ -91,18 +98,36 @@ function atualizarPlacar() {
 // Guarda as viradas numa fila pequena, assim dois toques rápidos
 // não fazem a cobra virar sobre si mesma.
 function virar(dx, dy) {
+  if (estado !== 'jogando') return;
   const ref = filaDeViradas.length ? filaDeViradas[filaDeViradas.length - 1] : direcao;
   if (dx === -ref.x && dy === -ref.y) return;   // não pode inverter
   if (dx === ref.x && dy === ref.y) return;     // já está indo para lá
   if (filaDeViradas.length < 3) filaDeViradas.push({x: dx, y: dy});
-  if (estado === 'pronto') comecar();
 }
 
-function comecar() { estado = 'jogando'; ultimoTempo = performance.now(); }
+function mudarEstado(novo) { estado = novo; selecionado = 0; }
 
-function alternarPausa() {
-  if (estado === 'jogando') estado = 'pausado';
-  else if (estado === 'pausado') comecar();
+function comecar() { estado = 'jogando'; ultimoTempo = performance.now(); tela.style.cursor = 'default'; }
+function novoJogo() { reiniciar(); comecar(); }
+function irParaMenu() { reiniciar(); mudarEstado('menu'); }
+function abrirRecordes() { mudarEstado('recordes'); }
+function executarOpcao() { TELAS[estado].opcoes[selecionado][1](); }
+
+// Cada tela com botões: título, subtítulo e a lista de [texto do botão, o que ele faz]
+const TELAS = {
+  menu:     {titulo: 'Snake',        sub: () => recorde ? 'Recorde: ' + recorde : '', opcoes: [['Novo Jogo', novoJogo], ['Recordes', abrirRecordes]]},
+  pausado:  {titulo: 'Pausado',      sub: () => '',                                   opcoes: [['Continuar', comecar], ['Menu', irParaMenu]]},
+  fim:      {titulo: 'Fim de jogo',  sub: () => 'Pontos: ' + pontos,                  opcoes: [['Jogar de novo', novoJogo], ['Menu', irParaMenu]]},
+  venceu:   {titulo: 'Você venceu!', sub: () => 'Pontos: ' + pontos,                  opcoes: [['Jogar de novo', novoJogo], ['Menu', irParaMenu]]},
+  recordes: {titulo: 'Recordes',     sub: () => '',                                   opcoes: [['Voltar', irParaMenu]]},
+};
+
+// Guarda a partida que acabou de terminar (pontos + data/hora)
+function registrarPartida() {
+  ultimaT = Date.now();
+  partidas.push({p: pontos, t: ultimaT});
+  if (partidas.length > MAX_PARTIDAS) partidas.shift();
+  try { localStorage.setItem('snake-partidas', JSON.stringify(partidas)); } catch (e) {}
 }
 
 function passo() {
@@ -132,7 +157,7 @@ function passo() {
   }
 }
 
-function fimDeJogo() { estado = 'fim'; }
+function fimDeJogo() { registrarPartida(); mudarEstado('fim'); }
 
 // ---------------- desenho ----------------
 
@@ -212,25 +237,82 @@ function desenhar() {
   });
   ctx.globalAlpha = 1;
 
-  if (estado !== 'jogando') mensagem();
+  if (estado !== 'jogando') desenharTela();
 }
 
-function mensagem() {
-  ctx.fillStyle = 'rgba(10,15,28,.72)';
+const FORMATO_DATA = new Intl.DateTimeFormat('pt-BR', {day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit'});
+
+function desenharTela() {
+  const t = TELAS[estado];
+  botoes = [];
+  ctx.fillStyle = estado === 'recordes' ? 'rgba(10,15,28,.94)' : 'rgba(10,15,28,.8)';
   ctx.fillRect(0, 0, tela.width, tela.height);
-  ctx.fillStyle = CORES.texto;
   ctx.textAlign = 'center';
+  let y0 = 420;                                  // onde começam os botões
+  if (estado === 'recordes') { desenharLista(); y0 = 660; }
+  else {
+    ctx.fillStyle = CORES.texto;
+    ctx.font = '700 84px system-ui, sans-serif';
+    ctx.fillText(t.titulo, tela.width / 2, 300);
+    ctx.fillStyle = CORES.suave;
+    ctx.font = '400 32px system-ui, sans-serif';
+    ctx.fillText(t.sub(), tela.width / 2, 360);
+  }
+  desenharBotoes(t.opcoes, y0);
+}
 
-  let titulo = '', sub = '';
-  if (estado === 'pronto')  { titulo = 'Snake';        sub = 'Use as setas ou deslize para começar'; }
-  if (estado === 'pausado') { titulo = 'Pausado';      sub = 'Espaço ou toque para continuar'; }
-  if (estado === 'fim')     { titulo = 'Fim de jogo';  sub = 'Enter ou toque para jogar de novo'; }
-  if (estado === 'venceu')  { titulo = 'Você venceu!'; sub = 'Enter ou toque para jogar de novo'; }
+function desenharBotoes(opcoes, y0) {
+  const w = 440, h = 76, x = (tela.width - w) / 2;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  opcoes.forEach(([texto], i) => {
+    const y = y0 + i * 96;
+    botoes.push({x, y, w, h});                   // guarda a área do botão para o clique/toque
+    const sel = i === selecionado;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 14);
+    if (sel) { ctx.fillStyle = CORES.destaque; ctx.fill(); }
+    else { ctx.strokeStyle = '#3a4a6e'; ctx.lineWidth = 3; ctx.stroke(); }
+    ctx.fillStyle = sel ? '#14213d' : CORES.texto;
+    ctx.font = '600 36px system-ui, sans-serif';
+    ctx.fillText(texto, tela.width / 2, y + h / 2 + 2);
+  });
+  ctx.textBaseline = 'alphabetic';
+}
 
-  ctx.font = '700 68px system-ui, sans-serif';
-  ctx.fillText(titulo, tela.width / 2, tela.height / 2 - 12);
-  ctx.font = '400 32px system-ui, sans-serif';
-  ctx.fillText(sub, tela.width / 2, tela.height / 2 + 48);
+// Tela de Recordes: as melhores partidas, da maior pontuação para a menor
+function desenharLista() {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = CORES.texto;
+  ctx.font = '700 64px system-ui, sans-serif';
+  ctx.fillText('Recordes', tela.width / 2, 100);
+
+  if (!partidas.length) {
+    ctx.fillStyle = CORES.suave;
+    ctx.font = '400 32px system-ui, sans-serif';
+    ctx.fillText('Nenhuma partida ainda.', tela.width / 2, 380);
+    ctx.fillText('Comece em Novo Jogo!', tela.width / 2, 430);
+    return;
+  }
+
+  const melhores = partidas.slice().sort((a, b) => b.p - a.p || b.t - a.t).slice(0, LINHAS_RECORDES);
+  ctx.fillStyle = CORES.suave;
+  ctx.font = '600 24px system-ui, sans-serif';
+  ctx.textAlign = 'left';  ctx.fillText('#', 110, 170);
+  ctx.textAlign = 'right'; ctx.fillText('Pontos', 330, 170); ctx.fillText('Data', 690, 170);
+
+  melhores.forEach((r, i) => {
+    const y = 215 + i * 42;
+    ctx.fillStyle = r.t === ultimaT ? CORES.destaque : CORES.texto;   // a partida mais recente fica amarela
+    ctx.font = '400 30px system-ui, sans-serif';
+    ctx.textAlign = 'left';  ctx.fillText((i + 1) + 'º', 110, y);
+    ctx.textAlign = 'right'; ctx.fillText(String(r.p), 330, y); ctx.fillText(FORMATO_DATA.format(r.t), 690, y);
+  });
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = CORES.suave;
+  ctx.font = '400 24px system-ui, sans-serif';
+  ctx.fillText(partidas.length + (partidas.length === 1 ? ' partida jogada' : ' partidas jogadas'), tela.width / 2, 625);
 }
 
 // ---------------- laço principal ----------------
@@ -256,15 +338,52 @@ const TECLAS = {
 };
 
 document.addEventListener('keydown', e => {
-  if (TECLAS[e.key]) { e.preventDefault(); virar(...TECLAS[e.key]); }
-  else if (e.key === ' ') { e.preventDefault(); alternarPausa(); }
-  else if (e.key === 'Enter' && (estado === 'fim' || estado === 'venceu')) reiniciar();
+  if (e.repeat) return;
+  if (estado === 'jogando') {
+    if (TECLAS[e.key]) { e.preventDefault(); virar(...TECLAS[e.key]); }
+    else if (e.key === ' ' || e.key === 'Escape') { e.preventDefault(); mudarEstado('pausado'); }
+    return;
+  }
+  // nas telas com botões: setas escolhem, Enter/Espaço confirmam
+  const n = TELAS[estado].opcoes.length;
+  if (TECLAS[e.key]) {
+    e.preventDefault();
+    const dy = TECLAS[e.key][1];
+    if (dy) selecionado = (selecionado + dy + n) % n;
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault(); executarOpcao();
+  } else if (e.key === 'Escape') {
+    if (estado === 'recordes') irParaMenu();
+    else if (estado === 'pausado') comecar();
+  }
 });
 
 // pausa sozinho se você trocar de aba
-document.addEventListener('visibilitychange', () => { if (document.hidden && estado === 'jogando') estado = 'pausado'; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && estado === 'jogando') mudarEstado('pausado'); });
 
-// ---------------- toque (celular) ----------------
+// ---------------- mouse e toque ----------------
+function pontoNaTela(cx, cy) {
+  const r = tela.getBoundingClientRect();
+  return {x: (cx - r.left) * tela.width / r.width, y: (cy - r.top) * tela.height / r.height};
+}
+function botaoEm(cx, cy) {
+  const q = pontoNaTela(cx, cy);
+  return botoes.findIndex(b => q.x >= b.x && q.x <= b.x + b.w && q.y >= b.y && q.y <= b.y + b.h);
+}
+
+tela.addEventListener('mousemove', e => {
+  if (estado === 'jogando') return;
+  const i = botaoEm(e.clientX, e.clientY);
+  tela.style.cursor = i >= 0 ? 'pointer' : 'default';
+  if (i >= 0) selecionado = i;
+});
+
+tela.addEventListener('click', e => {
+  if (estado === 'jogando') return;
+  const i = botaoEm(e.clientX, e.clientY);
+  if (i >= 0) { selecionado = i; executarOpcao(); }
+});
+
 let toqueIni = null;
 tela.addEventListener('touchstart', e => {
   const t = e.changedTouches[0];
@@ -277,17 +396,20 @@ tela.addEventListener('touchend', e => {
   const t = e.changedTouches[0];
   const dx = t.clientX - toqueIni.x, dy = t.clientY - toqueIni.y;
   toqueIni = null;
+  e.preventDefault();
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) {          // foi só um toque
-    if (estado === 'fim' || estado === 'venceu') reiniciar();
-    else if (estado === 'pausado') alternarPausa();
+    if (estado !== 'jogando') {
+      const i = botaoEm(t.clientX, t.clientY);
+      if (i >= 0) { selecionado = i; executarOpcao(); }
+    }
     return;
   }
-  if (Math.abs(dx) > Math.abs(dy)) virar(dx > 0 ? 1 : -1, 0);
+  if (Math.abs(dx) > Math.abs(dy)) virar(dx > 0 ? 1 : -1, 0);   // deslizou: vira a cobra
   else virar(0, dy > 0 ? 1 : -1);
-  e.preventDefault();
 }, {passive: false});
 
 reiniciar();
+mudarEstado('menu');
 requestAnimationFrame(laco);
 </script>
 </body>
